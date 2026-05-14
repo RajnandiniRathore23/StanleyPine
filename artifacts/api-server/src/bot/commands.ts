@@ -6,7 +6,7 @@ import {
   ButtonBuilder,
   ButtonStyle,
   ComponentType,
-  type Client,
+  GuildMember,
 } from "discord.js";
 import {
   logChant,
@@ -16,8 +16,17 @@ import {
   ensureUser,
 } from "./db-helpers.js";
 import { getRewardForStreak, getNewReward, REWARDS } from "./rewards.js";
+import { assignRewardRole } from "./roles.js";
 
 const MALA_ROUNDS = 108;
+
+const CHANTS = [
+  { name: "Sitarama Nama Japa",           value: "sitarama nama japa" },
+  { name: "Sita Nama Japa",               value: "sita nama japa" },
+  { name: "Rama Nama Japa",               value: "rama nama japa" },
+  { name: "Sita Sharanagati Mantra Japa", value: "sita sharanagati mantra japa" },
+  { name: "Rama Sharanagati Mantra Japa", value: "rama sharanagati mantra japa" },
+];
 
 function dateLabel(date: string) {
   const today = new Date().toISOString().slice(0, 10);
@@ -31,24 +40,37 @@ function streakBar(streak: number): string {
   const milestones = [3, 7, 14, 30, 60, 108];
   const next = milestones.find((m) => m > streak) ?? 108;
   const prev = milestones.filter((m) => m <= streak).at(-1) ?? 0;
-  const filled = Math.round(((streak - prev) / (next - prev)) * 10);
+  const range = next - prev;
+  const filled = range > 0 ? Math.round(((streak - prev) / range) * 10) : 10;
   const bar = "█".repeat(filled) + "░".repeat(10 - filled);
   return `${bar} ${streak}/${next}`;
 }
 
-// /log <chant> <rounds>
+async function handleRewardRole(
+  interaction: ChatInputCommandInteraction,
+  newReward: ReturnType<typeof getNewReward>,
+) {
+  if (!newReward || !interaction.guild || !(interaction.member instanceof GuildMember)) return;
+  await assignRewardRole(interaction.guild, interaction.member, newReward);
+}
+
+// /log <chant> [rounds]
 export const logCommand = {
   data: new SlashCommandBuilder()
     .setName("log")
     .setDescription("Log mala rounds for a chant")
     .addStringOption((o) =>
-      o.setName("chant").setDescription("Name of the chant (e.g. Om Mani Padme Hum)").setRequired(true),
+      o
+        .setName("chant")
+        .setDescription("Which chant to log")
+        .setRequired(true)
+        .addChoices(...CHANTS),
     )
     .addIntegerOption((o) =>
       o.setName("rounds").setDescription("Number of malas (default: 1)").setRequired(false).setMinValue(1),
     ),
   async execute(interaction: ChatInputCommandInteraction) {
-    const chant = interaction.options.getString("chant", true).trim();
+    const chant = interaction.options.getString("chant", true);
     const rounds = interaction.options.getInteger("rounds") ?? 1;
     const user = interaction.user;
 
@@ -56,25 +78,29 @@ export const logCommand = {
     const newReward = getNewReward(oldStreak, newStreak);
     const currentReward = getRewardForStreak(newStreak);
 
+    await handleRewardRole(interaction, newReward);
+
+    const chantLabel = CHANTS.find((c) => c.value === chant)?.name ?? chant;
+
     const embed = new EmbedBuilder()
       .setColor(0x9b59b6)
       .setTitle(`${currentReward?.emoji ?? "📿"} Chant Logged`)
       .addFields(
-        { name: "Chant", value: chant, inline: true },
+        { name: "Chant", value: chantLabel, inline: true },
         { name: "Rounds", value: `${rounds} mala${rounds > 1 ? "s" : ""} (${rounds * MALA_ROUNDS} reps)`, inline: true },
         { name: "Streak", value: `🔥 ${newStreak} day${newStreak !== 1 ? "s" : ""}`, inline: true },
       )
-      .setFooter({ text: `Use /summary to see today's full practice` })
+      .setFooter({ text: "Use /summary to see today's full practice" })
       .setTimestamp();
 
     if (newReward) {
       embed.addFields({
-        name: `🎉 New Reward Unlocked: ${newReward.name} ${newReward.emoji}`,
-        value: newReward.description,
+        name: `🎉 Reward Unlocked: ${newReward.name} ${newReward.emoji}`,
+        value: `${newReward.description} — you've been given the **${newReward.roleName}** role!`,
       });
     }
 
-    await interaction.reply({ embeds: [embed], ephemeral: false });
+    await interaction.reply({ embeds: [embed] });
   },
 };
 
@@ -84,18 +110,25 @@ export const counterCommand = {
     .setName("counter")
     .setDescription("Start an interactive mala counter")
     .addStringOption((o) =>
-      o.setName("chant").setDescription("Name of the chant").setRequired(true),
+      o
+        .setName("chant")
+        .setDescription("Which chant to count")
+        .setRequired(true)
+        .addChoices(...CHANTS),
     ),
   async execute(interaction: ChatInputCommandInteraction) {
-    const chant = interaction.options.getString("chant", true).trim();
+    const chant = interaction.options.getString("chant", true);
+    const chantLabel = CHANTS.find((c) => c.value === chant)?.name ?? chant;
     let count = 0;
 
     const buildEmbed = () =>
       new EmbedBuilder()
         .setColor(0x9b59b6)
-        .setTitle(`📿 Mala Counter — ${chant}`)
-        .setDescription(`**${count}** mala${count !== 1 ? "s" : ""} counted\n*${count * MALA_ROUNDS} repetitions*`)
-        .setFooter({ text: "Press + to add a mala • Done to save • ×108 for bulk" });
+        .setTitle(`📿 ${chantLabel}`)
+        .setDescription(
+          `**${count}** mala${count !== 1 ? "s" : ""} counted\n*${count * MALA_ROUNDS} repetitions*`,
+        )
+        .setFooter({ text: "+1 or +5 to add malas · Done to save · Cancel to discard" });
 
     const buildRow = (disabled = false) =>
       new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -129,7 +162,7 @@ export const counterCommand = {
 
     const collector = reply.createMessageComponentCollector({
       componentType: ComponentType.Button,
-      time: 10 * 60 * 1000, // 10 minutes
+      time: 10 * 60 * 1000,
       filter: (i) => i.user.id === interaction.user.id,
     });
 
@@ -142,21 +175,38 @@ export const counterCommand = {
         await btn.update({ embeds: [buildEmbed()], components: [buildRow()] });
       } else if (btn.customId === "done") {
         collector.stop("done");
-        const { oldStreak, newStreak } = await logChant(interaction.user.id, interaction.user.username, chant, count);
+        const { oldStreak, newStreak } = await logChant(
+          interaction.user.id,
+          interaction.user.username,
+          chant,
+          count,
+        );
         const newReward = getNewReward(oldStreak, newStreak);
         const currentReward = getRewardForStreak(newStreak);
+
+        await handleRewardRole(interaction, newReward);
+
         const doneEmbed = new EmbedBuilder()
           .setColor(0x2ecc71)
           .setTitle(`${currentReward?.emoji ?? "📿"} Session Saved`)
           .addFields(
-            { name: "Chant", value: chant, inline: true },
-            { name: "Rounds", value: `${count} mala${count !== 1 ? "s" : ""} (${count * MALA_ROUNDS} reps)`, inline: true },
+            { name: "Chant", value: chantLabel, inline: true },
+            {
+              name: "Rounds",
+              value: `${count} mala${count !== 1 ? "s" : ""} (${count * MALA_ROUNDS} reps)`,
+              inline: true,
+            },
             { name: "Streak", value: `🔥 ${newStreak} day${newStreak !== 1 ? "s" : ""}`, inline: true },
           )
           .setTimestamp();
+
         if (newReward) {
-          doneEmbed.addFields({ name: `🎉 Reward Unlocked: ${newReward.name} ${newReward.emoji}`, value: newReward.description });
+          doneEmbed.addFields({
+            name: `🎉 Reward Unlocked: ${newReward.name} ${newReward.emoji}`,
+            value: `${newReward.description} — you've been given the **${newReward.roleName}** role!`,
+          });
         }
+
         await btn.update({ embeds: [doneEmbed], components: [buildRow(true)] });
       } else if (btn.customId === "cancel") {
         collector.stop("cancel");
@@ -181,10 +231,13 @@ export const summaryCommand = {
     .setName("summary")
     .setDescription("View your chanting summary")
     .addStringOption((o) =>
-      o.setName("date").setDescription("Date in YYYY-MM-DD format (default: today)").setRequired(false),
+      o
+        .setName("date")
+        .setDescription("Date in YYYY-MM-DD format (default: today)")
+        .setRequired(false),
     ),
   async execute(interaction: ChatInputCommandInteraction) {
-    await interaction.deferReply({ ephemeral: false });
+    await interaction.deferReply();
     const date = interaction.options.getString("date") ?? undefined;
     const { chants, date: d } = await getDailySummary(interaction.user.id, date);
     const streak = await getStreak(interaction.user.id);
@@ -196,15 +249,16 @@ export const summaryCommand = {
       .setTimestamp();
 
     if (chants.length === 0) {
-      embed.setDescription("No chants logged for this day.");
+      embed.setDescription("No chants logged for this day.\nUse `/log` or `/counter` to record your practice.");
     } else {
       const totalRounds = chants.reduce((s, c) => s + c.rounds, 0);
       const totalReps = totalRounds * MALA_ROUNDS;
 
-      // Build the chant box
       const lines = chants.map((c) => {
-        const bar = "▓".repeat(Math.min(c.rounds, 10)) + "░".repeat(Math.max(0, 10 - c.rounds));
-        return `**${c.chantName}** — ${c.rounds} mala${c.rounds !== 1 ? "s" : ""} (${c.rounds * MALA_ROUNDS} reps)\n\`${bar}\``;
+        const label = CHANTS.find((ch) => ch.value === c.chantName)?.name ?? c.chantName;
+        const barFilled = Math.min(c.rounds, 10);
+        const bar = "▓".repeat(barFilled) + "░".repeat(10 - barFilled);
+        return `**${label}**\n\`${bar}\` ${c.rounds} mala${c.rounds !== 1 ? "s" : ""} · ${c.rounds * MALA_ROUNDS} reps`;
       });
 
       embed.setDescription(lines.join("\n\n"));
@@ -213,21 +267,9 @@ export const summaryCommand = {
 
     if (streak) {
       embed.addFields(
-        {
-          name: "🔥 Streak",
-          value: streakBar(streak.currentStreak),
-          inline: false,
-        },
-        {
-          name: "Best Streak",
-          value: `${streak.longestStreak} days`,
-          inline: true,
-        },
-        {
-          name: "Total Malas",
-          value: `${streak.totalRounds}`,
-          inline: true,
-        },
+        { name: "🔥 Streak", value: `\`${streakBar(streak.currentStreak)}\``, inline: false },
+        { name: "Best Streak", value: `${streak.longestStreak} days`, inline: true },
+        { name: "Total Malas", value: `${streak.totalRounds}`, inline: true },
       );
       if (currentReward) {
         embed.addFields({ name: "Rank", value: `${currentReward.emoji} ${currentReward.name}`, inline: true });
@@ -244,11 +286,14 @@ export const streakCommand = {
     .setName("streak")
     .setDescription("View your streak and rewards"),
   async execute(interaction: ChatInputCommandInteraction) {
-    await interaction.deferReply({ ephemeral: false });
+    await interaction.deferReply();
     await ensureUser(interaction.user.id, interaction.user.username);
     const streak = await getStreak(interaction.user.id);
 
-    const embed = new EmbedBuilder().setColor(0xf39c12).setTitle(`🔥 Streak — ${interaction.user.displayName}`).setTimestamp();
+    const embed = new EmbedBuilder()
+      .setColor(0xf39c12)
+      .setTitle(`🔥 Streak — ${interaction.user.displayName}`)
+      .setTimestamp();
 
     if (!streak || streak.currentStreak === 0) {
       embed.setDescription("No streak yet. Log your first chant today with `/log`!");
@@ -260,11 +305,14 @@ export const streakCommand = {
       embed.addFields(
         { name: "Best Streak", value: `${streak.longestStreak} days`, inline: true },
         { name: "Total Malas", value: `${streak.totalRounds}`, inline: true },
-        { name: "Rank", value: currentReward ? `${currentReward.emoji} ${currentReward.name}` : "Keep going! 🌱", inline: true },
+        {
+          name: "Rank",
+          value: currentReward ? `${currentReward.emoji} ${currentReward.name}` : "Keep going! 🌱",
+          inline: true,
+        },
       );
     }
 
-    // Rewards ladder
     const lines = REWARDS.map((r) => {
       const earned = streak && streak.currentStreak >= r.streakRequired;
       return `${earned ? "✅" : "⬜"} ${r.emoji} **${r.name}** — ${r.streakRequired} days`;
@@ -292,12 +340,19 @@ export const remindersCommand = {
     await ensureUser(interaction.user.id, interaction.user.username);
     await setReminders(interaction.user.id, toggle === "on");
     await interaction.reply({
-      content: toggle === "on"
-        ? "🔔 Daily reminders enabled. I'll DM you each evening if you haven't logged yet."
-        : "🔕 Daily reminders disabled.",
+      content:
+        toggle === "on"
+          ? "🔔 Daily reminders enabled. I'll DM you each evening if you haven't logged yet."
+          : "🔕 Daily reminders disabled.",
       ephemeral: true,
     });
   },
 };
 
-export const ALL_COMMANDS = [logCommand, counterCommand, summaryCommand, streakCommand, remindersCommand];
+export const ALL_COMMANDS = [
+  logCommand,
+  counterCommand,
+  summaryCommand,
+  streakCommand,
+  remindersCommand,
+];
