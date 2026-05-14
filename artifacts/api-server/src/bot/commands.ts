@@ -14,6 +14,7 @@ import {
   getStreak,
   setReminders,
   ensureUser,
+  getLeaderboard,
 } from "./db-helpers.js";
 import { getRewardForStreak, getNewReward, REWARDS } from "./rewards.js";
 import { assignRewardRole } from "./roles.js";
@@ -349,10 +350,43 @@ export const remindersCommand = {
   },
 };
 
+const MEDALS = ["🥇", "🥈", "🥉"];
+
+// /leaderboard
+export const leaderboardCommand = {
+  data: new SlashCommandBuilder()
+    .setName("leaderboard")
+    .setDescription("Top practitioners by current streak"),
+  async execute(interaction: ChatInputCommandInteraction) {
+    await interaction.deferReply();
+    const entries = await getLeaderboard(10);
+
+    const embed = new EmbedBuilder()
+      .setColor(0xf39c12)
+      .setTitle("📿 Japa Leaderboard")
+      .setTimestamp();
+
+    if (entries.length === 0) {
+      embed.setDescription("No one has logged yet. Be the first with `/log`!");
+    } else {
+      const lines = entries.map((e, i) => {
+        const medal = MEDALS[i] ?? `${i + 1}.`;
+        const reward = getRewardForStreak(e.currentStreak);
+        const rank = reward ? `${reward.emoji} ${reward.name}` : "—";
+        return `${medal} **${e.username}** — 🔥 ${e.currentStreak}d streak · ${e.totalRounds} malas · ${rank}`;
+      });
+      embed.setDescription(lines.join("\n"));
+    }
+
+    await interaction.editReply({ embeds: [embed] });
+  },
+};
+
 export const ALL_COMMANDS = [
   logCommand,
   counterCommand,
   summaryCommand,
   streakCommand,
+  leaderboardCommand,
   remindersCommand,
 ];

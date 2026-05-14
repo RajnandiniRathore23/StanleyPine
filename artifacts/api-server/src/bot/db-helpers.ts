@@ -174,3 +174,27 @@ export async function setReminders(discordId: string, enabled: boolean) {
     .set({ remindersEnabled: enabled })
     .where(eq(usersTable.discordId, discordId));
 }
+
+export interface LeaderboardEntry {
+  discordId: string;
+  username: string;
+  currentStreak: number;
+  longestStreak: number;
+  totalRounds: number;
+}
+
+export async function getLeaderboard(limit = 10): Promise<LeaderboardEntry[]> {
+  const rows = await db
+    .select({
+      discordId: streaksTable.discordId,
+      username: usersTable.username,
+      currentStreak: streaksTable.currentStreak,
+      longestStreak: streaksTable.longestStreak,
+      totalRounds: streaksTable.totalRounds,
+    })
+    .from(streaksTable)
+    .innerJoin(usersTable, eq(streaksTable.discordId, usersTable.discordId))
+    .orderBy(desc(streaksTable.currentStreak), desc(streaksTable.totalRounds))
+    .limit(limit);
+  return rows;
+}
