@@ -183,6 +183,64 @@ export interface LeaderboardEntry {
   totalRounds: number;
 }
 
+export async function addRoundsForUser(
+  discordId: string,
+  username: string,
+  chantName: string,
+  rounds: number,
+  date: string,
+): Promise<{ oldStreak: number; newStreak: number }> {
+  await ensureUser(discordId, username);
+
+  const existing = await db
+    .select()
+    .from(chantsTable)
+    .where(
+      and(
+        eq(chantsTable.discordId, discordId),
+        eq(chantsTable.chantName, chantName),
+        eq(chantsTable.date, date),
+      ),
+    )
+    .limit(1);
+
+  if (existing.length > 0) {
+    await db
+      .update(chantsTable)
+      .set({ rounds: existing[0]!.rounds + rounds })
+      .where(eq(chantsTable.id, existing[0]!.id));
+  } else {
+    await db.insert(chantsTable).values({ discordId, chantName, rounds, date });
+  }
+
+  return updateStreak(discordId);
+}
+
+export async function setStreakForUser(discordId: string, streak: number): Promise<void> {
+  const date = todayDate();
+  const existing = await db
+    .select()
+    .from(streaksTable)
+    .where(eq(streaksTable.discordId, discordId))
+    .limit(1);
+
+  if (existing.length === 0) {
+    await db.insert(streaksTable).values({
+      discordId,
+      currentStreak: streak,
+      longestStreak: streak,
+      lastLogDate: date,
+      totalRounds: 0,
+    });
+  } else {
+    const longestStreak = Math.max(existing[0]!.longestStreak, streak);
+    await db
+      .update(streaksTable)
+      .set({ currentStreak: streak, longestStreak, lastLogDate: date, updatedAt: new Date() })
+      .where(eq(streaksTable.discordId, discordId));
+  }
+}
+
 export async function getLeaderboard(limit = 10): Promise<LeaderboardEntry[]> {
   const rows = await db
     .select({

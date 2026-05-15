@@ -7,6 +7,7 @@ import {
   ButtonStyle,
   ComponentType,
   GuildMember,
+  PermissionFlagsBits,
 } from "discord.js";
 import {
   logChant,
@@ -15,6 +16,8 @@ import {
   setReminders,
   ensureUser,
   getLeaderboard,
+  addRoundsForUser,
+  setStreakForUser,
 } from "./db-helpers.js";
 import { getRewardForStreak, getNewReward, REWARDS } from "./rewards.js";
 import { assignRewardRole } from "./roles.js";
@@ -350,6 +353,118 @@ export const remindersCommand = {
   },
 };
 
+// /seva — admin-only adjustments
+export const sevaCommand = {
+  data: new SlashCommandBuilder()
+    .setName("seva")
+    .setDescription("Admin: manually award rounds or adjust a practitioner's streak")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addSubcommand((sub) =>
+      sub
+        .setName("rounds")
+        .setDescription("Award bonus mala rounds to a user")
+        .addUserOption((o) => o.setName("user").setDescription("The practitioner").setRequired(true))
+        .addStringOption((o) =>
+          o
+            .setName("chant")
+            .setDescription("Which chant to credit")
+            .setRequired(true)
+            .addChoices(...CHANTS),
+        )
+        .addIntegerOption((o) =>
+          o.setName("rounds").setDescription("Number of malas to add").setRequired(true).setMinValue(1),
+        )
+        .addStringOption((o) =>
+          o
+            .setName("date")
+            .setDescription("Date to credit (YYYY-MM-DD, default: today)")
+            .setRequired(false),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("streak")
+        .setDescription("Set a user's current streak manually")
+        .addUserOption((o) => o.setName("user").setDescription("The practitioner").setRequired(true))
+        .addIntegerOption((o) =>
+          o.setName("days").setDescription("Streak value in days").setRequired(true).setMinValue(0),
+        ),
+    ),
+  async execute(interaction: ChatInputCommandInteraction) {
+    const sub = interaction.options.getSubcommand(true);
+    const target = interaction.options.getUser("user", true);
+    const today = new Date().toISOString().slice(0, 10);
+
+    if (sub === "rounds") {
+      const chant = interaction.options.getString("chant", true);
+      const rounds = interaction.options.getInteger("rounds", true);
+      const date = interaction.options.getString("date") ?? today;
+      const chantLabel = CHANTS.find((c) => c.value === chant)?.name ?? chant;
+
+      const { newStreak, oldStreak } = await addRoundsForUser(
+        target.id,
+        target.username,
+        chant,
+        rounds,
+        date,
+      );
+      const newReward = getNewReward(oldStreak, newStreak);
+
+      // Assign role if reward unlocked and member is available
+      if (newReward && interaction.guild) {
+        const member = await interaction.guild.members.fetch(target.id).catch(() => null);
+        if (member) await assignRewardRole(interaction.guild, member, newReward);
+      }
+
+      const embed = new EmbedBuilder()
+        .setColor(0x57f287)
+        .setTitle("✅ Seva Applied — Rounds Added")
+        .addFields(
+          { name: "Practitioner", value: `<@${target.id}>`, inline: true },
+          { name: "Chant", value: chantLabel, inline: true },
+          { name: "Rounds Added", value: `${rounds} mala${rounds !== 1 ? "s" : ""} (${rounds * MALA_ROUNDS} reps)`, inline: true },
+          { name: "Date", value: date, inline: true },
+          { name: "Streak", value: `🔥 ${newStreak} days`, inline: true },
+        )
+        .setFooter({ text: `Applied by ${interaction.user.username}` })
+        .setTimestamp();
+
+      if (newReward) {
+        embed.addFields({
+          name: `🎉 Reward Unlocked: ${newReward.name} ${newReward.emoji}`,
+          value: newReward.description,
+        });
+      }
+
+      await interaction.reply({ embeds: [embed] });
+    } else if (sub === "streak") {
+      const days = interaction.options.getInteger("days", true);
+      await setStreakForUser(target.id, days);
+
+      const reward = getRewardForStreak(days);
+
+      // Assign matching role if guild member is available
+      if (reward && interaction.guild) {
+        const member = await interaction.guild.members.fetch(target.id).catch(() => null);
+        if (member) await assignRewardRole(interaction.guild, member, reward);
+      }
+
+      const embed = new EmbedBuilder()
+        .setColor(0x57f287)
+        .setTitle("✅ Seva Applied — Streak Updated")
+        .addFields(
+          { name: "Practitioner", value: `<@${target.id}>`, inline: true },
+          { name: "New Streak", value: `🔥 ${days} day${days !== 1 ? "s" : ""}`, inline: true },
+          { name: "Rank", value: reward ? `${reward.emoji} ${reward.name}` : "None yet", inline: true },
+        )
+        .setFooter({ text: `Applied by ${interaction.user.username}` })
+        .setTimestamp();
+
+      await interaction.reply({ embeds: [embed] });
+    }
+  },
+};
+
 const MEDALS = ["🥇", "🥈", "🥉"];
 
 // /leaderboard
@@ -388,5 +503,6 @@ export const ALL_COMMANDS = [
   summaryCommand,
   streakCommand,
   leaderboardCommand,
+  sevaCommand,
   remindersCommand,
 ];
