@@ -22,6 +22,7 @@ import {
   getServerReport,
   getSetting,
   setSetting,
+  getLoggedDates,
 } from "./db-helpers.js";
 import { getRewardForStreak, getNewReward, REWARDS } from "./rewards.js";
 import { assignRewardRole } from "./roles.js";
@@ -567,6 +568,73 @@ export const leaderboardCommand = {
   },
 };
 
+// /missed
+export const missedCommand = {
+  data: new SlashCommandBuilder()
+    .setName("missed")
+    .setDescription("See which days you didn't log in the past week or month")
+    .addStringOption((o) =>
+      o
+        .setName("period")
+        .setDescription("How far back to look (default: week)")
+        .setRequired(false)
+        .addChoices(
+          { name: "Past week (7 days)", value: "week" },
+          { name: "Past month (30 days)", value: "month" },
+        ),
+    ),
+  async execute(interaction: ChatInputCommandInteraction) {
+    await interaction.deferReply({ ephemeral: true });
+    const period = interaction.options.getString("period") ?? "week";
+    const days = period === "month" ? 30 : 7;
+
+    const loggedDates = await getLoggedDates(interaction.user.id, days);
+
+    const today = new Date();
+    const allDays: string[] = [];
+    for (let i = days - 1; i >= 0; i--) {
+      const d = new Date(today);
+      d.setDate(d.getDate() - i);
+      allDays.push(d.toISOString().slice(0, 10));
+    }
+
+    const missed = allDays.filter((d) => !loggedDates.has(d));
+    const logged = allDays.filter((d) => loggedDates.has(d));
+    const todayStr = today.toISOString().slice(0, 10);
+
+    const lines = allDays.map((d) => {
+      const isToday = d === todayStr;
+      const didLog = loggedDates.has(d);
+      const icon = didLog ? "✅" : isToday ? "🕯️" : "❌";
+      const label = isToday ? `${d} *(today)*` : d;
+      return `${icon} ${label}`;
+    });
+
+    const streak = await getStreak(interaction.user.id);
+
+    const embed = new EmbedBuilder()
+      .setColor(missed.length === 0 ? 0x57f287 : 0xe67e22)
+      .setTitle(`📅 Practice Log — Past ${days} Days`)
+      .setDescription(lines.join("\n"))
+      .addFields(
+        { name: "✅ Days logged", value: `${logged.length}`, inline: true },
+        { name: "❌ Days missed", value: `${missed.length}`, inline: true },
+        { name: "🔥 Current streak", value: `${streak?.currentStreak ?? 0} days`, inline: true },
+      )
+      .setTimestamp();
+
+    if (missed.length === 0) {
+      embed.setFooter({ text: "Perfect! No missed days in this period. 🙏" });
+    } else if (missed.length === 1 && missed[0] !== todayStr) {
+      embed.setFooter({ text: "Just one gap — you can do this!" });
+    } else {
+      embed.setFooter({ text: "Use /log or /counter to keep the flame going." });
+    }
+
+    await interaction.editReply({ embeds: [embed] });
+  },
+};
+
 // /setchannel — admin sets the daily summary channel
 export const setchannelCommand = {
   data: new SlashCommandBuilder()
@@ -604,6 +672,7 @@ export const ALL_COMMANDS = [
   streakCommand,
   leaderboardCommand,
   reportCommand,
+  missedCommand,
   sevaCommand,
   setchannelCommand,
   remindersCommand,

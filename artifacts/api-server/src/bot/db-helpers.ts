@@ -312,6 +312,25 @@ export async function getServerReport(period: "week" | "month"): Promise<ServerR
   };
 }
 
+export async function getLoggedDates(discordId: string, days: number): Promise<Set<string>> {
+  const endDate = new Date();
+  const startDate = new Date();
+  startDate.setDate(startDate.getDate() - (days - 1));
+
+  const rows = await db
+    .select({ date: chantsTable.date })
+    .from(chantsTable)
+    .where(
+      and(
+        eq(chantsTable.discordId, discordId),
+        gte(chantsTable.date, startDate.toISOString().slice(0, 10)),
+        lte(chantsTable.date, endDate.toISOString().slice(0, 10)),
+      ),
+    );
+
+  return new Set(rows.map((r) => r.date));
+}
+
 export async function getSetting(key: string): Promise<string | null> {
   const rows = await db
     .select()
