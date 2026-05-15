@@ -1,6 +1,7 @@
 import app from "./app.js";
 import { logger } from "./lib/logger.js";
 import { startBot } from "./bot/index.js";
+import { startModBot } from "./modbot/index.js";
 
 const rawPort = process.env["PORT"];
 
@@ -27,4 +28,8 @@ app.listen(port, (err) => {
 
 startBot().catch((err) => {
   logger.error({ err }, "Failed to start Discord bot");
+});
+
+startModBot().catch((err) => {
+  logger.error({ err }, "Failed to start moderation bot");
 });
