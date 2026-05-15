@@ -132,17 +132,23 @@ export async function startModBot() {
     // Add message to cache regardless of result
     addToCache(message.channelId, newMsg);
 
-    if (!result.violation) return;
+    if (result.severity === "none") return;
 
     logger.info(
       { author: message.author.username, severity: result.severity, reason: result.reason },
-      "Moderation violation detected",
+      "Moderation event",
     );
 
-    // Send public warning in channel
-    if (result.warningMessage) {
+    const severityMeta = {
+      monitor: { color: 0x5865f2, label: "👁️ Monitoring — Natural Deviation", publicWarning: false },
+      mild:    { color: 0xfee75c, label: "🙏 Mild — Gentle Nudge Needed",      publicWarning: true  },
+      serious: { color: 0xed4245, label: "⚠️ Serious — Clear Violation",       publicWarning: true  },
+    }[result.severity] ?? { color: 0xfee75c, label: "Unknown", publicWarning: false };
+
+    // Send public warning only for mild and serious
+    if (severityMeta.publicWarning && result.warningMessage) {
       const warningEmbed = new EmbedBuilder()
-        .setColor(result.severity === "serious" ? 0xed4245 : 0xfee75c)
+        .setColor(severityMeta.color)
         .setTitle(result.severity === "serious" ? "⚠️ Off-Topic Content" : "🙏 Gentle Reminder")
         .setDescription(result.warningMessage)
         .setFooter({ text: "This is a space for Sitarama 🪔" })
@@ -151,18 +157,18 @@ export async function startModBot() {
       await (message.channel as TextChannel).send({ embeds: [warningEmbed] }).catch(() => {});
     }
 
-    // DM alert to mods
+    // DM alert to mods for all levels (monitor = silent watch, mild/serious = action needed)
     const modEmbed = new EmbedBuilder()
-      .setColor(result.severity === "serious" ? 0xed4245 : 0xfee75c)
-      .setTitle(`🛡️ Moderation Alert — ${result.severity === "serious" ? "Serious" : "Mild"} Violation`)
+      .setColor(severityMeta.color)
+      .setTitle(`🛡️ ${severityMeta.label}`)
       .addFields(
         { name: "Channel", value: `<#${message.channelId}>`, inline: true },
         { name: "User", value: `<@${message.author.id}> (${message.author.username})`, inline: true },
         { name: "Severity", value: result.severity, inline: true },
         { name: "Message", value: `\`\`\`${content.slice(0, 500)}\`\`\`` },
-        { name: "Why it was flagged", value: result.modSummary || result.reason },
+        { name: result.severity === "monitor" ? "What was noted" : "Why it was flagged", value: result.modSummary || result.reason },
       )
-      .setFooter({ text: `Message ID: ${message.id}` })
+      .setFooter({ text: `Message ID: ${message.id}${result.severity === "monitor" ? " · No public action taken" : ""}` })
       .setTimestamp();
 
     await notifyMods(client, modEmbed);

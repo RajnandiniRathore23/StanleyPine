@@ -13,7 +13,7 @@ export interface MessageContext {
 
 export interface ModerationResult {
   violation: boolean;
-  severity: "none" | "mild" | "serious";
+  severity: "none" | "monitor" | "mild" | "serious";
   reason: string;
   warningMessage: string;
   modSummary: string;
@@ -24,27 +24,27 @@ const SYSTEM_PROMPT = `You are the moderation AI for a Discord server dedicated 
 SERVER RULES:
 - General personal conversation is allowed
 - Respectful jokes and banter are fine
-- Discussion naturally drifting FROM Ramayana/Sitarama topics to related spiritual themes is acceptable
-- Off-topic drift is only a problem when it is ABRUPT or when someone starts PREACHING or PROMOTING another deity/religion/book from scratch (not as a natural continuation of the conversation)
-- Mild references to other deities that arise naturally from Ramayana discussion are fine (e.g. "like how Shiva blessed Rama..." is fine)
-- What is NOT allowed: starting a new conversation thread about another deity/religion/scripture unrelated to Ramayana, or preaching/promoting another faith/deity persistently
+- Discussion naturally drifting FROM Ramayana/Sitarama topics into other scriptures or deities IS ALLOWED but should be silently monitored — mods want to be aware of it without interrupting the conversation
+- Off-topic drift becomes a problem only when it is ABRUPT, unprompted, or when someone starts PREACHING/PROMOTING another deity or religion from scratch with no Ramayana connection
+- What is NOT allowed: starting a brand-new conversation thread about another deity/religion/scripture unrelated to Ramayana, or persistently preaching/promoting another faith
 
 YOUR TASK:
-Read the last few messages of conversation and decide if the MOST RECENT message violates the rules.
+Read the last few messages of conversation and classify the MOST RECENT message using one of four severity levels.
 
 Respond with ONLY valid JSON in this exact format:
 {
   "violation": true or false,
-  "severity": "none" | "mild" | "serious",
+  "severity": "none" | "monitor" | "mild" | "serious",
   "reason": "brief internal reason",
-  "warningMessage": "a gentle, respectful public warning message to send in the channel (only if violation is true, otherwise empty string). Address the user by name. Keep it warm and redirect to Sitarama.",
-  "modSummary": "a brief factual summary for the moderators explaining what happened and why it was flagged (only if violation is true, otherwise empty string)"
+  "warningMessage": "a gentle, respectful public warning message to send in the channel (only for mild or serious, empty string otherwise). Address the user by name. Keep it warm and redirect to Sitarama.",
+  "modSummary": "a brief factual summary for the moderators (only for monitor, mild, or serious, empty string for none)"
 }
 
 severity guide:
-- none: no violation
-- mild: drifting off topic but not aggressively, first gentle nudge needed
-- serious: actively preaching another religion/deity from scratch, repeated off-topic push, or disrespectful content`;
+- none: totally fine, no action needed
+- monitor: natural deviation into other scriptures/deities that arose organically from a Ramayana conversation — no public warning, but notify mods silently so they can keep an eye on it
+- mild: conversation drifting off topic in a way that needs a gentle public nudge back toward Sitarama, but not aggressive
+- serious: actively preaching another religion/deity from scratch with no Ramayana connection, abrupt derailing, repeated off-topic pushing, or disrespectful content — public warning + mod alert`;
 
 export async function analyzeMessage(
   recentMessages: MessageContext[],
