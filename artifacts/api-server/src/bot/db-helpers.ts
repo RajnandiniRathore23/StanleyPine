@@ -5,7 +5,7 @@ import {
   streaksTable,
   type InsertUser,
 } from "@workspace/db/schema";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, gte, lte } from "drizzle-orm";
 
 function todayDate(): string {
   return new Date().toISOString().slice(0, 10);
@@ -239,6 +239,76 @@ export async function setStreakForUser(discordId: string, streak: number): Promi
       .set({ currentStreak: streak, longestStreak, lastLogDate: date, updatedAt: new Date() })
       .where(eq(streaksTable.discordId, discordId));
   }
+}
+
+export interface ServerReport {
+  period: string;
+  startDate: string;
+  endDate: string;
+  totalMalas: number;
+  totalReps: number;
+  activePractitioners: number;
+  topChant: { name: string; rounds: number } | null;
+  chantBreakdown: { name: string; rounds: number }[];
+  topStreakHolder: { username: string; streak: number } | null;
+}
+
+export async function getServerReport(period: "week" | "month"): Promise<ServerReport> {
+  const today = new Date();
+  const endDate = today.toISOString().slice(0, 10);
+
+  const startDateObj = new Date(today);
+  if (period === "week") {
+    startDateObj.setDate(startDateObj.getDate() - 6);
+  } else {
+    startDateObj.setDate(startDateObj.getDate() - 29);
+  }
+  const startDate = startDateObj.toISOString().slice(0, 10);
+
+  // All chant rows in the period
+  const rows = await db
+    .select()
+    .from(chantsTable)
+    .where(and(gte(chantsTable.date, startDate), lte(chantsTable.date, endDate)));
+
+  const totalMalas = rows.reduce((s, r) => s + r.rounds, 0);
+  const totalReps = totalMalas * 108;
+  const activePractitioners = new Set(rows.map((r) => r.discordId)).size;
+
+  // Chant breakdown
+  const chantTotals = new Map<string, number>();
+  for (const row of rows) {
+    chantTotals.set(row.chantName, (chantTotals.get(row.chantName) ?? 0) + row.rounds);
+  }
+  const chantBreakdown = [...chantTotals.entries()]
+    .map(([name, rounds]) => ({ name, rounds }))
+    .sort((a, b) => b.rounds - a.rounds);
+
+  const topChant = chantBreakdown[0] ?? null;
+
+  // Top streak holder
+  const streakRows = await db
+    .select({ username: usersTable.username, currentStreak: streaksTable.currentStreak })
+    .from(streaksTable)
+    .innerJoin(usersTable, eq(streaksTable.discordId, usersTable.discordId))
+    .orderBy(desc(streaksTable.currentStreak))
+    .limit(1);
+
+  const topStreakHolder = streakRows[0]
+    ? { username: streakRows[0].username, streak: streakRows[0].currentStreak }
+    : null;
+
+  return {
+    period,
+    startDate,
+    endDate,
+    totalMalas,
+    totalReps,
+    activePractitioners,
+    topChant,
+    chantBreakdown,
+    topStreakHolder,
+  };
 }
 
 export async function getLeaderboard(limit = 10): Promise<LeaderboardEntry[]> {

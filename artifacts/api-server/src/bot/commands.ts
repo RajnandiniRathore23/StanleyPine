@@ -18,6 +18,7 @@ import {
   getLeaderboard,
   addRoundsForUser,
   setStreakForUser,
+  getServerReport,
 } from "./db-helpers.js";
 import { getRewardForStreak, getNewReward, REWARDS } from "./rewards.js";
 import { assignRewardRole } from "./roles.js";
@@ -465,6 +466,72 @@ export const sevaCommand = {
   },
 };
 
+// /report
+export const reportCommand = {
+  data: new SlashCommandBuilder()
+    .setName("report")
+    .setDescription("Server-wide chanting summary for the week or month")
+    .addStringOption((o) =>
+      o
+        .setName("period")
+        .setDescription("Time period (default: week)")
+        .setRequired(false)
+        .addChoices({ name: "This week (7 days)", value: "week" }, { name: "This month (30 days)", value: "month" }),
+    ),
+  async execute(interaction: ChatInputCommandInteraction) {
+    await interaction.deferReply();
+    const period = (interaction.options.getString("period") ?? "week") as "week" | "month";
+    const report = await getServerReport(period);
+
+    const periodLabel = period === "week" ? "Last 7 Days" : "Last 30 Days";
+    const CHANT_LABELS: Record<string, string> = {
+      "sitarama nama japa":           "Sitarama Nama Japa",
+      "sita nama japa":               "Sita Nama Japa",
+      "rama nama japa":               "Rama Nama Japa",
+      "sita sharanagati mantra japa": "Sita Sharanagati Mantra Japa",
+      "rama sharanagati mantra japa": "Rama Sharanagati Mantra Japa",
+    };
+
+    const embed = new EmbedBuilder()
+      .setColor(0x9b59b6)
+      .setTitle(`📊 Sangha Report — ${periodLabel}`)
+      .setFooter({ text: `${report.startDate} → ${report.endDate}` })
+      .setTimestamp();
+
+    if (report.totalMalas === 0) {
+      embed.setDescription("No chants logged in this period yet. Start with `/log`!");
+    } else {
+      embed.addFields(
+        { name: "🙏 Total Malas", value: `${report.totalMalas.toLocaleString()}`, inline: true },
+        { name: "📿 Total Reps", value: `${report.totalReps.toLocaleString()}`, inline: true },
+        { name: "👥 Active Practitioners", value: `${report.activePractitioners}`, inline: true },
+      );
+
+      if (report.topStreakHolder) {
+        embed.addFields({
+          name: "🔥 Longest Active Streak",
+          value: `**${report.topStreakHolder.username}** — ${report.topStreakHolder.streak} days`,
+          inline: false,
+        });
+      }
+
+      if (report.chantBreakdown.length > 0) {
+        const maxRounds = report.chantBreakdown[0]!.rounds;
+        const lines = report.chantBreakdown.map((c) => {
+          const label = CHANT_LABELS[c.name] ?? c.name;
+          const barFilled = maxRounds > 0 ? Math.round((c.rounds / maxRounds) * 10) : 0;
+          const bar = "▓".repeat(barFilled) + "░".repeat(10 - barFilled);
+          const pct = maxRounds > 0 ? Math.round((c.rounds / report.totalMalas) * 100) : 0;
+          return `**${label}**\n\`${bar}\` ${c.rounds} malas (${pct}%)`;
+        });
+        embed.addFields({ name: "Chant Breakdown", value: lines.join("\n\n") });
+      }
+    }
+
+    await interaction.editReply({ embeds: [embed] });
+  },
+};
+
 const MEDALS = ["🥇", "🥈", "🥉"];
 
 // /leaderboard
@@ -503,6 +570,7 @@ export const ALL_COMMANDS = [
   summaryCommand,
   streakCommand,
   leaderboardCommand,
+  reportCommand,
   sevaCommand,
   remindersCommand,
 ];
