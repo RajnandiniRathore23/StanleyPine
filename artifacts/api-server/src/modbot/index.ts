@@ -25,17 +25,16 @@ function addToCache(channelId: string, msg: MessageContext) {
   messageCache.set(channelId, arr);
 }
 
-async function notifyMods(client: Client, embed: EmbedBuilder) {
-  const alertIdsRaw = await getSetting("modbot_alert_user_ids");
-  const alertIds: string[] = alertIdsRaw ? JSON.parse(alertIdsRaw) : [];
-
-  for (const userId of alertIds) {
-    try {
-      const user = await client.users.fetch(userId);
-      await user.send({ embeds: [embed] });
-    } catch {
-      // DMs may be disabled — skip silently
+async function postToLogChannel(client: Client, embed: EmbedBuilder) {
+  const logChannelId = await getSetting("modbot_log_channel_id");
+  if (!logChannelId) return;
+  try {
+    const channel = await client.channels.fetch(logChannelId);
+    if (channel && channel.isTextBased()) {
+      await (channel as TextChannel).send({ embeds: [embed] });
     }
+  } catch {
+    // Channel may have been deleted or bot lacks permission — skip silently
   }
 }
 
@@ -171,7 +170,7 @@ export async function startModBot() {
       .setFooter({ text: `Message ID: ${message.id}${result.severity === "monitor" ? " · No public action taken" : ""}` })
       .setTimestamp();
 
-    await notifyMods(client, modEmbed);
+    await postToLogChannel(client, modEmbed);
   });
 
   await client.login(token);

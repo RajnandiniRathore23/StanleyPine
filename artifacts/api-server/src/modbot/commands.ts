@@ -7,7 +7,6 @@ import {
 } from "discord.js";
 import { setSetting, getSetting } from "../bot/db-helpers.js";
 
-// /guardset monitor — set which channel to watch
 export const guardsetCommand = {
   data: new SlashCommandBuilder()
     .setName("guardset")
@@ -27,18 +26,14 @@ export const guardsetCommand = {
     )
     .addSubcommand((sub) =>
       sub
-        .setName("addalert")
-        .setDescription("Add a user (mod/admin/co-owner) to receive DM alerts")
-        .addUserOption((o) =>
-          o.setName("user").setDescription("User to alert").setRequired(true),
-        ),
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName("removealert")
-        .setDescription("Remove a user from DM alerts")
-        .addUserOption((o) =>
-          o.setName("user").setDescription("User to remove").setRequired(true),
+        .setName("logchannel")
+        .setDescription("Set the private channel where moderation logs are posted")
+        .addChannelOption((o) =>
+          o
+            .setName("channel")
+            .setDescription("Channel to post moderation logs into")
+            .addChannelTypes(ChannelType.GuildText)
+            .setRequired(true),
         ),
     )
     .addSubcommand((sub) =>
@@ -61,44 +56,23 @@ export const guardsetCommand = {
         ],
         ephemeral: true,
       });
-    } else if (sub === "addalert") {
-      const user = interaction.options.getUser("user", true);
-      const existing = await getSetting("modbot_alert_user_ids");
-      const ids: string[] = existing ? JSON.parse(existing) : [];
-      if (!ids.includes(user.id)) {
-        ids.push(user.id);
-        await setSetting("modbot_alert_user_ids", JSON.stringify(ids));
-      }
+    } else if (sub === "logchannel") {
+      const channel = interaction.options.getChannel("channel", true);
+      await setSetting("modbot_log_channel_id", channel.id);
       await interaction.reply({
         embeds: [
           new EmbedBuilder()
             .setColor(0x57f287)
-            .setTitle("✅ Alert User Added")
-            .setDescription(`<@${user.id}> will now receive DM alerts for moderation events.`)
-            .setTimestamp(),
-        ],
-        ephemeral: true,
-      });
-    } else if (sub === "removealert") {
-      const user = interaction.options.getUser("user", true);
-      const existing = await getSetting("modbot_alert_user_ids");
-      const ids: string[] = existing ? JSON.parse(existing) : [];
-      const updated = ids.filter((id) => id !== user.id);
-      await setSetting("modbot_alert_user_ids", JSON.stringify(updated));
-      await interaction.reply({
-        embeds: [
-          new EmbedBuilder()
-            .setColor(0xe67e22)
-            .setTitle("✅ Alert User Removed")
-            .setDescription(`<@${user.id}> will no longer receive DM alerts.`)
+            .setTitle("✅ Log Channel Set")
+            .setDescription(`Moderation events will now be logged to <#${channel.id}>.`)
+            .setFooter({ text: "Make sure SitaRama Dwarapala has Send Messages permission in that channel." })
             .setTimestamp(),
         ],
         ephemeral: true,
       });
     } else if (sub === "status") {
       const monitorId = await getSetting("modbot_monitor_channel_id");
-      const alertIdsRaw = await getSetting("modbot_alert_user_ids");
-      const alertIds: string[] = alertIdsRaw ? JSON.parse(alertIdsRaw) : [];
+      const logChannelId = await getSetting("modbot_log_channel_id");
 
       const embed = new EmbedBuilder()
         .setColor(0x9b59b6)
@@ -109,11 +83,8 @@ export const guardsetCommand = {
             value: monitorId ? `<#${monitorId}>` : "Not set — use `/guardset monitor`",
           },
           {
-            name: "Alert Recipients",
-            value:
-              alertIds.length > 0
-                ? alertIds.map((id) => `<@${id}>`).join(", ")
-                : "None set — use `/guardset addalert`",
+            name: "Log Channel",
+            value: logChannelId ? `<#${logChannelId}>` : "Not set — use `/guardset logchannel`",
           },
         )
         .setTimestamp();
