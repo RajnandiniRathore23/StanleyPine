@@ -29,6 +29,13 @@ export const streaksTable = pgTable("streaks", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
+export const guildSettingsTable = pgTable("guild_settings", {
+  id: serial("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
 export const insertUserSchema = createInsertSchema(usersTable).omit({ id: true, createdAt: true });
 export const insertChantSchema = createInsertSchema(chantsTable).omit({ id: true, loggedAt: true });
 export const insertStreakSchema = createInsertSchema(streaksTable).omit({ id: true, updatedAt: true });

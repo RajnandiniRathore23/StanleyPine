@@ -8,6 +8,7 @@ import {
   ComponentType,
   GuildMember,
   PermissionFlagsBits,
+  ChannelType,
 } from "discord.js";
 import {
   logChant,
@@ -19,6 +20,8 @@ import {
   addRoundsForUser,
   setStreakForUser,
   getServerReport,
+  getSetting,
+  setSetting,
 } from "./db-helpers.js";
 import { getRewardForStreak, getNewReward, REWARDS } from "./rewards.js";
 import { assignRewardRole } from "./roles.js";
@@ -564,6 +567,36 @@ export const leaderboardCommand = {
   },
 };
 
+// /setchannel — admin sets the daily summary channel
+export const setchannelCommand = {
+  data: new SlashCommandBuilder()
+    .setName("setchannel")
+    .setDescription("Admin: set the channel for daily sangha summaries")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addChannelOption((o) =>
+      o
+        .setName("channel")
+        .setDescription("The text channel to post daily summaries in")
+        .addChannelTypes(ChannelType.GuildText)
+        .setRequired(true),
+    ),
+  async execute(interaction: ChatInputCommandInteraction) {
+    const channel = interaction.options.getChannel("channel", true);
+    await setSetting("summary_channel_id", channel.id);
+
+    const current = await getSetting("summary_channel_id");
+    const embed = new EmbedBuilder()
+      .setColor(0x57f287)
+      .setTitle("✅ Daily Summary Channel Set")
+      .setDescription(
+        `The sangha will receive a daily summary in <#${current}> every evening at 8 PM UTC.\n\nUse this command again to change it, or use \`/report\` any time for an on-demand summary.`,
+      )
+      .setTimestamp();
+
+    await interaction.reply({ embeds: [embed], ephemeral: true });
+  },
+};
+
 export const ALL_COMMANDS = [
   logCommand,
   counterCommand,
@@ -572,5 +605,6 @@ export const ALL_COMMANDS = [
   leaderboardCommand,
   reportCommand,
   sevaCommand,
+  setchannelCommand,
   remindersCommand,
 ];

@@ -3,6 +3,7 @@ import {
   usersTable,
   chantsTable,
   streaksTable,
+  guildSettingsTable,
   type InsertUser,
 } from "@workspace/db/schema";
 import { eq, and, desc, gte, lte } from "drizzle-orm";
@@ -309,6 +310,31 @@ export async function getServerReport(period: "week" | "month"): Promise<ServerR
     chantBreakdown,
     topStreakHolder,
   };
+}
+
+export async function getSetting(key: string): Promise<string | null> {
+  const rows = await db
+    .select()
+    .from(guildSettingsTable)
+    .where(eq(guildSettingsTable.key, key))
+    .limit(1);
+  return rows[0]?.value ?? null;
+}
+
+export async function setSetting(key: string, value: string): Promise<void> {
+  const existing = await db
+    .select()
+    .from(guildSettingsTable)
+    .where(eq(guildSettingsTable.key, key))
+    .limit(1);
+  if (existing.length > 0) {
+    await db
+      .update(guildSettingsTable)
+      .set({ value, updatedAt: new Date() })
+      .where(eq(guildSettingsTable.key, key));
+  } else {
+    await db.insert(guildSettingsTable).values({ key, value });
+  }
 }
 
 export async function getLeaderboard(limit = 10): Promise<LeaderboardEntry[]> {
