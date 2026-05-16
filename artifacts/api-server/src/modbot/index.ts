@@ -16,7 +16,21 @@ import { logger } from "../lib/logger.js";
 
 // Rolling window of recent messages per channel for context
 const messageCache = new Map<string, MessageContext[]>();
-const CONTEXT_WINDOW = 8; // how many prior messages to pass as context
+const CONTEXT_WINDOW = 8;
+
+// Public warning cooldown — keyed by userId, value is timestamp of last public warning
+const warnCooldown = new Map<string, number>();
+const WARN_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes
+
+function isOnCooldown(userId: string): boolean {
+  const last = warnCooldown.get(userId);
+  if (!last) return false;
+  return Date.now() - last < WARN_COOLDOWN_MS;
+}
+
+function setCooldown(userId: string) {
+  warnCooldown.set(userId, Date.now());
+}
 
 function addToCache(channelId: string, msg: MessageContext) {
   const arr = messageCache.get(channelId) ?? [];
@@ -144,19 +158,36 @@ export async function startModBot() {
       serious: { color: 0xed4245, label: "⚠️ Serious — Clear Violation",       publicWarning: true  },
     }[result.severity] ?? { color: 0xfee75c, label: "Unknown", publicWarning: false };
 
-    // Send public warning only for mild and serious
-    if (severityMeta.publicWarning && result.warningMessage) {
-      const warningEmbed = new EmbedBuilder()
-        .setColor(severityMeta.color)
-        .setTitle(result.severity === "serious" ? "⚠️ Off-Topic Content" : "🙏 Gentle Reminder")
-        .setDescription(result.warningMessage)
-        .setFooter({ text: "This is a space for Sitarama 🪔" })
-        .setTimestamp();
+    // Send public warning only for mild and serious, and only if not on cooldown
+    const onCooldown = isOnCooldown(message.author.id);
+    let publicWarningSent = false;
 
-      await (message.channel as TextChannel).send({ embeds: [warningEmbed] }).catch(() => {});
+    if (severityMeta.publicWarning && result.warningMessage) {
+      if (!onCooldown) {
+        const warningEmbed = new EmbedBuilder()
+          .setColor(severityMeta.color)
+          .setTitle(result.severity === "serious" ? "⚠️ Off-Topic Content" : "🙏 Gentle Reminder")
+          .setDescription(result.warningMessage)
+          .setFooter({ text: "This is a space for Sitarama 🪔" })
+          .setTimestamp();
+
+        await (message.channel as TextChannel).send({ embeds: [warningEmbed] }).catch(() => {});
+        setCooldown(message.author.id);
+        publicWarningSent = true;
+      } else {
+        logger.info(
+          { author: message.author.username, severity: result.severity },
+          "Public warning suppressed — user on cooldown",
+        );
+      }
     }
 
-    // DM alert to mods for all levels (monitor = silent watch, mild/serious = action needed)
+    // Always post to mod log regardless of cooldown
+    const cooldownNote = onCooldown && severityMeta.publicWarning
+      ? " · Public warning suppressed (user on 10-min cooldown)"
+      : "";
+    const noPublicNote = result.severity === "monitor" ? " · No public action taken" : "";
+
     const modEmbed = new EmbedBuilder()
       .setColor(severityMeta.color)
       .setTitle(`🛡️ ${severityMeta.label}`)
@@ -167,7 +198,7 @@ export async function startModBot() {
         { name: "Message", value: `\`\`\`${content.slice(0, 500)}\`\`\`` },
         { name: result.severity === "monitor" ? "What was noted" : "Why it was flagged", value: result.modSummary || result.reason },
       )
-      .setFooter({ text: `Message ID: ${message.id}${result.severity === "monitor" ? " · No public action taken" : ""}` })
+      .setFooter({ text: `Message ID: ${message.id}${noPublicNote}${cooldownNote}` })
       .setTimestamp();
 
     await postToLogChannel(client, modEmbed);
