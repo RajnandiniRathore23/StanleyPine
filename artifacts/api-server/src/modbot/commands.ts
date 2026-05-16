@@ -4,9 +4,10 @@ import {
   EmbedBuilder,
   PermissionFlagsBits,
   ChannelType,
+  type TextChannel,
 } from "discord.js";
 import { setSetting, getSetting } from "../bot/db-helpers.js";
-import { analyzeMessage } from "./analyzer.js";
+import { analyzeMessage, type MessageContext } from "./analyzer.js";
 
 // ─── /guardset ────────────────────────────────────────────────────────────────
 
@@ -219,4 +220,152 @@ export const guardtestCommand = {
   },
 };
 
-export const MODBOT_COMMANDS = [guardsetCommand, guardtestCommand];
+// ─── /guardaudit ──────────────────────────────────────────────────────────────
+
+export const guardauditCommand = {
+  data: new SlashCommandBuilder()
+    .setName("guardaudit")
+    .setDescription("Admin: audit recent real messages from the monitored channel through the AI")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addIntegerOption((o) =>
+      o
+        .setName("count")
+        .setDescription("How many recent messages to audit (default 15, max 25)")
+        .setRequired(false)
+        .setMinValue(3)
+        .setMaxValue(25),
+    ),
+
+  async execute(interaction: ChatInputCommandInteraction) {
+    await interaction.deferReply({ ephemeral: true });
+
+    const count = interaction.options.getInteger("count") ?? 15;
+    const monitorChannelId = await getSetting("modbot_monitor_channel_id");
+
+    if (!monitorChannelId) {
+      await interaction.editReply({
+        embeds: [
+          new EmbedBuilder()
+            .setColor(0xed4245)
+            .setTitle("⚠️ No Monitor Channel Set")
+            .setDescription("Use `/guardset monitor` first to configure which channel to watch.")
+            .setTimestamp(),
+        ],
+      });
+      return;
+    }
+
+    let channel: TextChannel;
+    try {
+      const fetched = await interaction.client.channels.fetch(monitorChannelId);
+      if (!fetched || !fetched.isTextBased()) throw new Error("not a text channel");
+      channel = fetched as TextChannel;
+    } catch {
+      await interaction.editReply({
+        embeds: [
+          new EmbedBuilder()
+            .setColor(0xed4245)
+            .setTitle("⚠️ Cannot Access Channel")
+            .setDescription(`Could not fetch <#${monitorChannelId}>. Make sure the bot has Read Message History permission there.`)
+            .setTimestamp(),
+        ],
+      });
+      return;
+    }
+
+    // Fetch messages newest-first, then reverse to chronological order
+    const fetched = await channel.messages.fetch({ limit: count });
+    const messages = [...fetched.values()]
+      .reverse()
+      .filter((m) => !m.author.bot && m.content.trim().length >= 8);
+
+    if (messages.length === 0) {
+      await interaction.editReply({
+        embeds: [
+          new EmbedBuilder()
+            .setColor(0xfee75c)
+            .setTitle("Nothing to audit")
+            .setDescription("No non-bot messages with enough content found in the last fetch.")
+            .setTimestamp(),
+        ],
+      });
+      return;
+    }
+
+    // Run each message through the AI with rolling context (same as live monitoring)
+    const rollingContext: MessageContext[] = [];
+    const CONTEXT_WINDOW = 8;
+
+    const severityEmoji: Record<string, string> = {
+      none: "✅",
+      monitor: "👁️",
+      mild: "🟡",
+      serious: "🔴",
+    };
+
+    const results: string[] = [];
+    let flaggedCount = 0;
+
+    for (const msg of messages) {
+      const newMsg: MessageContext = {
+        author: msg.author.username,
+        content: msg.content.trim(),
+      };
+
+      const result = await analyzeMessage(rollingContext, newMsg);
+
+      // Add to rolling context
+      rollingContext.push(newMsg);
+      if (rollingContext.length > CONTEXT_WINDOW) rollingContext.shift();
+
+      if (result.severity !== "none") flaggedCount++;
+
+      const emoji = severityEmoji[result.severity] ?? "❔";
+      const preview = newMsg.content.length > 60
+        ? newMsg.content.slice(0, 60) + "…"
+        : newMsg.content;
+
+      const reasonLine = result.severity !== "none"
+        ? `\n  ↳ ${result.reason}`
+        : "";
+
+      results.push(`${emoji} **${msg.author.username}:** ${preview}${reasonLine}`);
+    }
+
+    // Discord embed field value limit is 1024 chars — chunk into multiple fields if needed
+    const chunks: string[] = [];
+    let current = "";
+    for (const line of results) {
+      if ((current + "\n" + line).length > 1000) {
+        chunks.push(current);
+        current = line;
+      } else {
+        current = current ? current + "\n" + line : line;
+      }
+    }
+    if (current) chunks.push(current);
+
+    const summaryColor = flaggedCount === 0 ? 0x57f287 : flaggedCount >= 3 ? 0xed4245 : 0xfee75c;
+
+    const embed = new EmbedBuilder()
+      .setColor(summaryColor)
+      .setTitle(`🔍 Guard Audit — <#${monitorChannelId}>`)
+      .setDescription(
+        `Audited **${messages.length}** messages · **${flaggedCount}** flagged\n` +
+        `✅ None  👁️ Monitor  🟡 Mild  🔴 Serious\n\u200b`,
+      )
+      .setFooter({ text: "Simulation only — no warnings or logs were posted." })
+      .setTimestamp();
+
+    chunks.forEach((chunk, i) => {
+      embed.addFields({
+        name: i === 0 ? "Results" : "\u200b",
+        value: chunk,
+      });
+    });
+
+    await interaction.editReply({ embeds: [embed] });
+  },
+};
+
+export const MODBOT_COMMANDS = [guardsetCommand, guardtestCommand, guardauditCommand];
