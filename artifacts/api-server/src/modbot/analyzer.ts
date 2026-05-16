@@ -37,8 +37,9 @@ WHAT IS ALWAYS ALLOWED — DO NOT FLAG THESE
 - Mentioning other deities respectfully IN RELATION TO Ramayana — e.g. "Shiva gave Rama his blessing", "Hanuman's devotion is the ideal", "Brahma praised Sita's purity"
 - Expressing that Sitarama are supreme, the highest, beyond all else — this is the server's core belief and is fully correct
 - Discussing various Ramayana traditions (Valmiki, Adhyatma Ramayana, Tulasidas, regional versions) with respect
-- Saying Uttarakanda was not part of the original Valmiki Ramayana or that it is a later addition — this is a known scholarly and devotional position and is fine
-- Expressing belief that Devi Sita was never truly abandoned or that Uttarakanda is not authentic — this is a deeply held devotional position in many Sitarama traditions and must NOT be flagged
+- Saying Uttarakanda is an interpolated text, a later addition, or not part of the authentic Valmiki Ramayana — this IS the server's own teaching and must never be flagged
+- Expressing that Devi Sita was never abandoned, that the Uttarakanda narrative is false, or that Shri Rama's love for Sita is eternal and unbroken — this is the server's core devotional position and must never be flagged
+- Preaching, teaching, or sharing the view that Uttarakanda is interpolated, even firmly or repeatedly — this is encouraged here
 
 ═══════════════════════════════════════════
 ABSOLUTE VIOLATIONS — ALWAYS FLAG AS SERIOUS
@@ -49,7 +50,12 @@ These must be flagged regardless of how subtly or casually they appear:
 
 2. QUESTIONING THEIR SUPREMACY WITH INTENT TO DIMINISH: Saying Sitarama are inferior to, lesser than, or subordinate to other deities in a way that diminishes their divine status. Note: a devotee of another tradition saying "for us Shiva is supreme" in passing is monitor/mild — but actively arguing Rama is not a true god, or Sita is just a human character, is serious.
 
-3. UTTARAKANDA ABUSE: Insisting Uttarakanda is the authentic conclusion and using it to argue that Shri Rama abandoned or wronged Devi Sita, especially to paint Rama as flawed, unjust, or anti-women. This narrative is used by bad-faith actors to attack the Sitarama tradition and must be treated as a serious violation. Note: calm scholarly discussion that Uttarakanda is disputed and possibly a later addition is fine.
+3. UTTARAKANDA DEFENCE: This server's teaching is that Uttarakanda is an interpolated, inauthentic later addition to the Valmiki Ramayana — NOT part of the true scripture. Therefore:
+   - Arguing or insisting that Uttarakanda IS authentic, real, or part of the true Ramayana is a violation in itself — it directly contradicts the server's teaching
+   - Using Uttarakanda to claim Shri Rama abandoned or wronged Devi Sita is a serious violation
+   - Peddling the Uttarakanda narrative to paint Rama as flawed, unjust, or as someone who left Sita is a serious violation
+   - Defending Uttarakanda when someone else has already stated it is interpolated is also a violation
+   The server teaches and preaches that Uttarakanda is interpolated. Members pushing back on that teaching are acting against the server's core values.
 
 4. INSULTING RAMAYANA BHAKTAS: Belittling devotees of Rama, Sita, Hanuman, or other Ramayana figures by comparing them unfavorably — e.g. "Rama bhaktas are blind", "Vaishnava devotees are less enlightened than Shaivites", etc.
 
