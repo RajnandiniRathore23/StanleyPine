@@ -14,6 +14,7 @@ export interface MessageContext {
 export interface ModerationResult {
   violation: boolean;
   severity: "none" | "monitor" | "mild" | "serious";
+  isDrift: boolean;
   reason: string;
   warningMessage: string;
   modSummary: string;
@@ -76,9 +77,19 @@ These situations need mods to be aware but should NOT interrupt the conversation
 ═══════════════════════════════════════════
 MILD — GENTLE PUBLIC NUDGE + LOG
 ═══════════════════════════════════════════
-- Conversation has drifted substantially off-topic from Ramayana/Sitarama and needs to be steered back
-- Someone has started actively discussing another deity/tradition without a Ramayana connection, in a way that is taking up space but not yet hostile or insulting
-- Someone is edging toward a problematic topic (like Uttarakanda debate) but hasn't fully entered violation territory yet
+There are two kinds of mild violation. You must distinguish them using the "isDrift" flag:
+
+DRIFT-BASED MILD (isDrift: true) — gradual, passive, non-hostile wandering:
+- Conversation has gradually drifted off-topic from Ramayana/Sitarama into another tradition without hostility
+- Someone is actively discussing another deity/tradition without a Ramayana connection, taking up space but not attacking
+- Someone is gently edging toward the Uttarakanda debate (e.g. "all versions deserve equal respect") without yet defending it outright
+These are NOT urgent — they just need gentle steering back eventually.
+
+DIRECT MILD (isDrift: false) — active, intentional, or slightly pointed:
+- A soft but clear challenge to Sitarama's supremacy (e.g. "it's a matter of perspective who is supreme")
+- A dismissive comparison of Ramayana bhaktas vs other traditions
+- Any mild violation that is more pointed or intentional than passive drift
+These warrant a timely public nudge.
 
 ═══════════════════════════════════════════
 IMPORTANT: PATTERN ANALYSIS RULES
@@ -97,6 +108,7 @@ Think step by step before classifying. Then respond with ONLY valid JSON:
   "thinking": "your step-by-step reasoning about intent, context, and pattern",
   "violation": true or false,
   "severity": "none" | "monitor" | "mild" | "serious",
+  "isDrift": true or false — true ONLY when severity is "mild" AND the violation is passive off-topic drift or gentle Uttarakanda edging (not a pointed or intentional challenge). False for everything else including monitor, serious, none, and direct mild violations.
   "reason": "concise one-line internal reason",
   "warningMessage": "warm, respectful message addressed to the user by name. Only for mild/serious. Redirect lovingly toward Sitarama. Empty string otherwise.",
   "modSummary": "factual summary for mods of what happened and why it was flagged. For monitor/mild/serious only. Empty string for none."
@@ -140,6 +152,7 @@ Analyse the full conversation pattern, then classify this new message.`;
     return {
       violation: parsed.violation ?? false,
       severity: parsed.severity ?? "none",
+      isDrift: parsed.isDrift ?? false,
       reason: parsed.reason ?? "",
       warningMessage: parsed.warningMessage ?? "",
       modSummary: parsed.modSummary ?? "",
@@ -149,6 +162,7 @@ Analyse the full conversation pattern, then classify this new message.`;
     return {
       violation: false,
       severity: "none",
+      isDrift: false,
       reason: "analysis failed",
       warningMessage: "",
       modSummary: "",

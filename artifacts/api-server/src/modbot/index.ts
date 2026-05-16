@@ -32,6 +32,34 @@ function setCooldown(userId: string) {
   warnCooldown.set(userId, Date.now());
 }
 
+// Drift timer — tracks when passive off-topic drift first started per user
+// Public nudge is only sent once drift has been sustained for 1.5 hours
+const driftTracker = new Map<string, number>(); // userId → first drift timestamp
+const DRIFT_NUDGE_DELAY_MS = 1.5 * 60 * 60 * 1000; // 1.5 hours
+
+/**
+ * Records that a user is drifting. Returns whether the 1.5-hour threshold has been reached.
+ * Resets the timer once the threshold is reached (so the clock restarts after a nudge is sent).
+ */
+function checkDriftNudge(userId: string): boolean {
+  const now = Date.now();
+  const first = driftTracker.get(userId);
+  if (!first) {
+    driftTracker.set(userId, now);
+    return false; // just started drifting
+  }
+  if (now - first >= DRIFT_NUDGE_DELAY_MS) {
+    driftTracker.delete(userId); // reset so clock restarts after nudge
+    return true; // threshold reached — send nudge
+  }
+  return false; // still within the 1.5-hour window
+}
+
+/** Clears the drift timer for a user (called when they stop drifting). */
+function clearDrift(userId: string) {
+  driftTracker.delete(userId);
+}
+
 // Escalation tracker — keyed by userId
 interface ViolationRecord {
   count: number;
@@ -188,10 +216,22 @@ export async function startModBot() {
     const violationCount = recordViolation(message.author.id);
     const isEscalation = violationCount >= ESCALATION_THRESHOLD;
 
-    // Send public warning only for mild and serious, and only if not on cooldown
+    // Drift logic: isDrift=true mild violations are logged immediately but public nudge
+    // is held until the drift has been sustained for 1.5 hours continuously.
+    // Non-drift violations clear the drift timer (person has moved to a more active violation).
+    let suppressPublicForDrift = false;
+    if (result.severity === "mild" && result.isDrift) {
+      const thresholdReached = checkDriftNudge(message.author.id);
+      suppressPublicForDrift = !thresholdReached;
+    } else if (result.severity !== "none") {
+      // Active violation or serious — clear drift timer, treat normally
+      clearDrift(message.author.id);
+    }
+
+    // Send public warning only for mild/serious, not on cooldown, and not suppressed for drift
     const onCooldown = isOnCooldown(message.author.id);
 
-    if (severityMeta.publicWarning && result.warningMessage) {
+    if (severityMeta.publicWarning && result.warningMessage && !suppressPublicForDrift) {
       if (!onCooldown) {
         const warningEmbed = new EmbedBuilder()
           .setColor(severityMeta.color)
@@ -210,8 +250,11 @@ export async function startModBot() {
       }
     }
 
-    // Always post to mod log regardless of cooldown
-    const cooldownNote = onCooldown && severityMeta.publicWarning
+    // Always post to mod log regardless of cooldown or drift suppression
+    const driftNote = suppressPublicForDrift
+      ? ` · Drift logged — public nudge held (started <1.5 hrs ago)`
+      : "";
+    const cooldownNote = !suppressPublicForDrift && onCooldown && severityMeta.publicWarning
       ? " · Public warning suppressed (10-min cooldown)"
       : "";
     const noPublicNote = result.severity === "monitor" ? " · No public action taken" : "";
@@ -232,7 +275,7 @@ export async function startModBot() {
         { name: "Message", value: `\`\`\`${content.slice(0, 500)}\`\`\`` },
         { name: result.severity === "monitor" ? "What was noted" : "Why it was flagged", value: result.modSummary || result.reason },
       )
-      .setFooter({ text: `Message ID: ${message.id} · Violation #${violationCount} in window${noPublicNote}${cooldownNote}` })
+      .setFooter({ text: `Message ID: ${message.id} · Violation #${violationCount} in window${noPublicNote}${driftNote}${cooldownNote}` })
       .setTimestamp();
 
     if (isEscalation) {
