@@ -32,6 +32,32 @@ function setCooldown(userId: string) {
   warnCooldown.set(userId, Date.now());
 }
 
+// Escalation tracker — keyed by userId
+interface ViolationRecord {
+  count: number;
+  windowStart: number;
+}
+const violationTracker = new Map<string, ViolationRecord>();
+const ESCALATION_WINDOW_MS = 2 * 60 * 60 * 1000; // 2-hour rolling window
+const ESCALATION_THRESHOLD = 3; // violations within the window before escalating
+
+/**
+ * Records a violation for a user and returns the current count within the window.
+ * Resets automatically if the window has expired.
+ */
+function recordViolation(userId: string): number {
+  const now = Date.now();
+  const record = violationTracker.get(userId);
+
+  if (!record || now - record.windowStart > ESCALATION_WINDOW_MS) {
+    violationTracker.set(userId, { count: 1, windowStart: now });
+    return 1;
+  }
+
+  record.count += 1;
+  return record.count;
+}
+
 function addToCache(channelId: string, msg: MessageContext) {
   const arr = messageCache.get(channelId) ?? [];
   arr.push(msg);
@@ -158,9 +184,12 @@ export async function startModBot() {
       serious: { color: 0xed4245, label: "⚠️ Serious — Clear Violation",       publicWarning: true  },
     }[result.severity] ?? { color: 0xfee75c, label: "Unknown", publicWarning: false };
 
+    // Record violation count for escalation (monitor events also count)
+    const violationCount = recordViolation(message.author.id);
+    const isEscalation = violationCount >= ESCALATION_THRESHOLD;
+
     // Send public warning only for mild and serious, and only if not on cooldown
     const onCooldown = isOnCooldown(message.author.id);
-    let publicWarningSent = false;
 
     if (severityMeta.publicWarning && result.warningMessage) {
       if (!onCooldown) {
@@ -173,7 +202,6 @@ export async function startModBot() {
 
         await (message.channel as TextChannel).send({ embeds: [warningEmbed] }).catch(() => {});
         setCooldown(message.author.id);
-        publicWarningSent = true;
       } else {
         logger.info(
           { author: message.author.username, severity: result.severity },
@@ -184,22 +212,35 @@ export async function startModBot() {
 
     // Always post to mod log regardless of cooldown
     const cooldownNote = onCooldown && severityMeta.publicWarning
-      ? " · Public warning suppressed (user on 10-min cooldown)"
+      ? " · Public warning suppressed (10-min cooldown)"
       : "";
     const noPublicNote = result.severity === "monitor" ? " · No public action taken" : "";
 
+    // Escalation overrides label and color in the mod log
+    const logColor  = isEscalation ? 0xff0000 : severityMeta.color;
+    const logTitle  = isEscalation
+      ? `🚨 ESCALATION — ${violationCount} violations in 2 hrs · Manual action needed`
+      : `🛡️ ${severityMeta.label}`;
+
     const modEmbed = new EmbedBuilder()
-      .setColor(severityMeta.color)
-      .setTitle(`🛡️ ${severityMeta.label}`)
+      .setColor(logColor)
+      .setTitle(logTitle)
       .addFields(
         { name: "Channel", value: `<#${message.channelId}>`, inline: true },
         { name: "User", value: `<@${message.author.id}> (${message.author.username})`, inline: true },
-        { name: "Severity", value: result.severity, inline: true },
+        { name: "Severity", value: isEscalation ? `${result.severity} ⬆️ escalated` : result.severity, inline: true },
         { name: "Message", value: `\`\`\`${content.slice(0, 500)}\`\`\`` },
         { name: result.severity === "monitor" ? "What was noted" : "Why it was flagged", value: result.modSummary || result.reason },
       )
-      .setFooter({ text: `Message ID: ${message.id}${noPublicNote}${cooldownNote}` })
+      .setFooter({ text: `Message ID: ${message.id} · Violation #${violationCount} in window${noPublicNote}${cooldownNote}` })
       .setTimestamp();
+
+    if (isEscalation) {
+      modEmbed.addFields({
+        name: "🚨 Action Required",
+        value: `<@${message.author.id}> has been flagged **${violationCount} times** within 2 hours. Please review and take manual action — warn, mute, or remove as appropriate.`,
+      });
+    }
 
     await postToLogChannel(client, modEmbed);
   });
